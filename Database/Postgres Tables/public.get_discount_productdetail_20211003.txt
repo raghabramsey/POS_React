@@ -1,0 +1,213 @@
+-- FUNCTION: public.get_discount_productdetail_20211003(integer, integer, uuid, character varying, character varying, character varying)
+
+-- DROP FUNCTION public.get_discount_productdetail_20211003(integer, integer, uuid, character varying, character varying, character varying);
+
+CREATE OR REPLACE FUNCTION public.get_discount_productdetail_20211003(
+	pagesize integer,
+	varoffset integer,
+	vardiscountcategoryguid uuid,
+	orderby character varying,
+	orderdir character varying,
+	searchtext character varying DEFAULT ''::character varying)
+    RETURNS TABLE(total integer, stockid uuid, categoryname text, discountable integer, disountpercentage double precision, productname text, productdetail text, discountid uuid, quantity integer, unit text, sellingprice double precision, landingprice double precision, marketprice double precision, soldquantity integer, refundedquantity integer, profitmargin double precision) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		sqlquery varchar(5000) = ''; 
+		sqlselect varchar(5000); 
+		sqlfrom varchar(2500); 
+		sqlgroupby varchar(1000);
+		sqlwhere varchar(1000); 
+		sqlorder varchar(500); 
+		sqlpaging varchar(500) = '';
+		searchquery varchar(500)= '';
+		varfinalprojectstatusid integer;
+		vartotal integer;
+		varuserrole varchar(50);
+		varprojectstatusid integer;
+		vardiscounttype integer;
+		varcategoryid integer;
+		vardiscountcategoryid integer;
+		vardomainid text = '" "' ;
+		
+	BEGIN
+		
+		DROP TABLE IF EXISTS count_table;
+		CREATE TEMP TABLE count_table (count integer);
+		
+		--Validate paging parameters
+		IF COALESCE(pagesize, 0) <> 0 THEN
+			sqlpaging := FORMAT(' OFFSET %1$s LIMIT %2$s', varoffset, pagesize);
+		END IF;
+		
+		--Prepare order parameters
+		IF(COALESCE(LOWER(orderdir), '') = 'desc') THEN
+			orderdir := 'desc';
+		ELSE  
+			orderdir := 'asc';
+		END IF;
+		
+		
+		IF (COALESCE(LOWER(orderby), '') = 'productdetail' ) THEN
+			sqlorder := FORMAT(' ORDER BY pd.productdetail %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'productname' ) THEN
+			sqlorder := FORMAT(' ORDER BY ps.productname %1$s NULLS LAST', orderdir);
+		
+	
+		
+		ELSIF (COALESCE(LOWER(orderby), '') = 'sellingprice' ) THEN
+			sqlorder := FORMAT(' ORDER BY avgsp %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'profitmargin' ) THEN
+			sqlorder := FORMAT(' ORDER BY profitmargin %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'refundedquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY refundedqty %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'soldquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY pe.soldquantity %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'refundedquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY pe.refundedquantity %1$s NULLS LAST', orderdir);
+	
+		ELSIF (COALESCE(LOWER(orderby), '') = 'quantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY pe.quantity %1$s NULLS LAST', orderdir);
+	
+		ELSE 
+			sqlorder := FORMAT(' ORDER BY pdd.productdetail %1$s NULLS LAST', orderdir);
+		END IF;
+
+			
+		IF(COALESCE(searchtext, '') <> '') THEN
+				
+			searchquery := FORMAT(' AND (ps.productname ILIKE ''%1$s'' OR pdd.productdetail ILIKE ''%1$s'' )', concat('%',searchtext,'%'));
+					
+		END IF;
+		
+		select discountcategoryid, discounttype into vardiscountcategoryid, vardiscounttype from discountcategory dc where dc.guid= vardiscountcategoryguid::uuid;
+		
+		
+	
+	
+		
+		
+		IF (vardiscounttype = 1 ) THEN
+		
+		sqlfrom := FORMAT('  	from stock pe 
+												left join  productdetail pdd on pdd.productdetailid= pe.productdetailid
+												left join products ps on ps.productid=pe.productid
+												left join category cc on cc.categoryid= ps.categoryid
+												left join discountcategory dc on 1=1 and dc.datedeleted is null
+															');
+		sqlwhere := ' WHERE  pe.datedeleted IS NULL and pe.discountable = 1 and dc.discountcategoryid = '|| vardiscountcategoryid || searchquery  ;
+		
+		
+		
+		
+		
+		BEGIN
+		sqlquery := 'INSERT INTO count_table (count)
+						SELECT COUNT(DISTINCT pdd.productdetailid)  ' || sqlfrom || sqlwhere ;
+			EXECUTE sqlquery;
+		
+		END;
+		
+		SELECT count FROM count_table INTO vartotal ;
+		
+		RAISE NOTICE  'vartotal, %', vardiscounttype;
+		
+		
+		sqlselect := FORMAT(' select %1$s as total, 
+					 pe.guid as stockid, cc.categoryname::text, pe.discountable,
+					 CASE
+					 WHEN pe.discountable > 0  then dc.defaultdiscountpercentage::float
+					 else 0
+					 end as discountpercentage
+					  , ps.productname::text, pdd.productdetail, dc.guid as discountid, pe.quantity,pe.unit, pe.sellingprice, pe.landingprice, 
+						pe.marketprice, pe.soldquantity, pe.refundedquantity, (((pe.sellingprice - pe.landingprice )*100)/pe.sellingprice)::float as profitmargin 
+
+							
+											', vartotal);
+
+					
+
+					
+		
+		ELSE  
+		
+				sqlfrom := FORMAT('  		from stock pe 
+															left join  productdetail pdd on pdd.productdetailid= pe.productdetailid
+															left join products ps on ps.productid=pe.productid
+															left join category cc on cc.categoryid= ps.categoryid
+															left join discount d on d.productdetailid = pdd.productdetailid and d.datedeleted is null
+															left join discount dd on dd.productid = ps.productid and dd.datedeleted is null
+															left join discountcategory dc on dc.discountcategoryid= dd.discountcategoryid and dc.datedeleted is null		
+																				');
+
+			
+				sqlwhere := ' WHERE  pe.datedeleted IS NULL and pe.discountable = 1 and dc.discountcategoryid = '|| vardiscountcategoryid || searchquery  ;
+				
+				
+				
+				
+				
+				BEGIN
+				sqlquery := 'INSERT INTO count_table (count)
+								SELECT COUNT(DISTINCT pdd.productdetailid)  ' || sqlfrom || sqlwhere ;
+					EXECUTE sqlquery;
+				
+				END;
+				
+				SELECT count FROM count_table INTO vartotal ;
+				RAISE NOTICE  'vartotal, %', vardiscounttype;
+			
+			
+				sqlselect := FORMAT(' select %1$s as total, 
+										 pe.guid as stockid, cc.categoryname::text, pe.discountable,
+											 
+											 CASE
+											  
+											   WHEN pe.discountable > 0 and d.discountcategoryid = %2$s  and coalesce(dd.discountpercentage::float,0) > 0 and coalesce(d.discountpercentage::float,0) > 0 then d.discountpercentage::float
+											    WHEN pe.discountable > 0 
+												and coalesce(d.discountpercentage::float,0) = 0 
+												and coalesce(dd.discountpercentage::float,0) > 0  
+												then coalesce(dd.discountpercentage::float,0)
+											   else 0
+											   end as discountpercentage
+											  , ps.productname::text, pdd.productdetail, d.guid as discountid, pe.quantity,pe.unit, pe.sellingprice, pe.landingprice, 
+												pe.marketprice, pe.soldquantity, pe.refundedquantity, (((pe.sellingprice - pe.landingprice )*100)/pe.sellingprice)::float as profitmargin 
+												
+												
+										', vartotal, vardiscountcategoryid);
+
+	
+					
+	
+		END IF;
+			
+		BEGIN
+		
+			
+			
+			sqlquery :=  sqlselect 
+						|| sqlfrom
+						|| sqlwhere
+						|| sqlorder
+						|| sqlpaging;
+
+			RAISE NOTICE '%', sqlquery;
+			EXECUTE sqlquery;
+			
+		
+			
+			RETURN QUERY EXECUTE sqlquery;
+			
+		END;
+		
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.get_discount_productdetail_20211003(integer, integer, uuid, character varying, character varying, character varying)
+    OWNER TO postgres;

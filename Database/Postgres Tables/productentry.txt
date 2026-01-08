@@ -1,0 +1,31 @@
+-- Table: public.productentry
+
+-- DROP TABLE public.productentry;
+
+CREATE TABLE public.productentry
+(
+    productentryid integer NOT NULL DEFAULT nextval('stockin_stockinid_seq'::regclass),
+    guid uuid NOT NULL DEFAULT uuid_generate_v4(),
+    supplierid integer,
+    batchnumber text COLLATE pg_catalog."default",
+    productid integer,
+    productdetailid integer,
+    quantity integer,
+    unit text COLLATE pg_catalog."default",
+    manufacturedate timestamp with time zone,
+    expiredate timestamp with time zone,
+    costamount double precision,
+    discountamount double precision,
+    totalamount double precision,
+    paidamount double precision,
+    dueamount double precision,
+    datecreated timestamp with time zone,
+    datemodified timestamp with time zone,
+    datedeleted timestamp with time zone,
+    CONSTRAINT stockin_pkey PRIMARY KEY (productentryid)
+)
+
+TABLESPACE pg_default;
+
+ALTER TABLE public.productentry
+    OWNER to postgres;

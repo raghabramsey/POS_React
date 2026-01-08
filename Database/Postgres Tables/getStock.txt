@@ -1,0 +1,106 @@
+-- FUNCTION: public.get_stock(integer, integer, character varying, character varying)
+
+-- DROP FUNCTION public.get_stock(integer, integer, character varying, character varying);
+
+CREATE OR REPLACE FUNCTION public.get_stock(
+	pagesize integer,
+	varoffset integer,
+	orderby character varying,
+	orderdir character varying)
+    RETURNS TABLE(total integer, stockid uuid, productname text, productdetail text, quantity integer, soldquantity integer, unit text, sellingprice double precision, marketprice double precision, productentry json) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		sqlquery varchar(2500) = ''; 
+		sqlselect varchar(1000); 
+		sqlfrom varchar(2500); 
+		sqlgroupby varchar(1000);
+		sqlwhere varchar(1000); 
+		sqlorder varchar(500); 
+		sqlpaging varchar(500) = '';
+		searchquery varchar(500)= '';
+		varfinalprojectstatusid integer;
+		vartotal integer;
+		varuserrole varchar(50);
+		varprojectstatusid integer;
+		vardomainid text = '" "' ;
+		
+	BEGIN
+		
+	
+		
+		--Validate paging parameters
+		IF COALESCE(pagesize, 0) <> 0 THEN
+			sqlpaging := FORMAT(' OFFSET %1$s LIMIT %2$s', varoffset, pagesize);
+		END IF;
+		
+		--Prepare order parameters
+		IF(COALESCE(LOWER(orderdir), '') = 'desc') THEN
+			orderdir := 'desc';
+		ELSE  
+			orderdir := 'asc';
+		END IF;
+		
+		IF (COALESCE(LOWER(orderby), '') = 'productdetail' ) THEN
+			sqlorder := FORMAT(' ORDER BY pd.productdetail %1$s NULLS LAST', orderdir);
+	
+		ELSE 
+			sqlorder := FORMAT(' ORDER BY p.productname %1$s  NULLS LAST', orderdir);
+		END IF;
+		
+	
+		
+	
+		
+		sqlselect := FORMAT(' select  (select count(*)::integer from productentry bl where bl.datedeleted is null) as total, 
+		s.guid as stockid ,p.productname::text, pd.productdetail, s.quantity, s.soldquantity, s.unit, s.sellingprice, s.marketprice, 
+      (select json_agg(row_to_json(t)) from
+       (select sp.companyname, * from productentry pe 
+        left join suppliers sp on sp.supplierid= pe.supplierid
+        where pe.datedeleted is null and pe.productdetailid= s.productdetailid)t) as productentry ');
+		
+
+			
+
+		
+		sqlfrom := FORMAT(' from stock s
+            left join products p on p.productid = s.productid
+            left join productdetail pd on pd.productdetailid = s.productdetailid');
+	
+		sqlwhere := ' WHERE  s.datedeleted IS NULL ';
+		
+		
+		
+	
+		
+		BEGIN
+		
+			
+			
+			
+			sqlquery :=  sqlselect 
+						|| sqlfrom
+						|| sqlwhere
+						|| sqlorder
+						|| sqlpaging;
+
+			RAISE NOTICE '%', sqlquery;
+			EXECUTE sqlquery;
+			
+		
+			
+			RETURN QUERY EXECUTE sqlquery;
+			
+		END;
+		
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.get_stock(integer, integer, character varying, character varying)
+    OWNER TO postgres;

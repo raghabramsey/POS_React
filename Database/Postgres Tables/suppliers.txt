@@ -1,0 +1,29 @@
+-- Table: public.suppliers
+
+-- DROP TABLE public.suppliers;
+
+CREATE TABLE public.suppliers
+(
+    supplierid integer NOT NULL DEFAULT nextval('suppliers_supplierid_seq'::regclass),
+    guid uuid NOT NULL DEFAULT uuid_generate_v4(),
+    companyname character varying(500) COLLATE pg_catalog."default" NOT NULL,
+    firstname text COLLATE pg_catalog."default",
+    lastname text COLLATE pg_catalog."default",
+    phone text COLLATE pg_catalog."default",
+    email text COLLATE pg_catalog."default",
+    code text COLLATE pg_catalog."default",
+    address text COLLATE pg_catalog."default",
+    city text COLLATE pg_catalog."default",
+    country text COLLATE pg_catalog."default",
+    state integer,
+    vatno text COLLATE pg_catalog."default",
+    datecreated timestamp with time zone,
+    datemodified timestamp with time zone,
+    datedeleted timestamp with time zone,
+    CONSTRAINT suppliers_pkey PRIMARY KEY (supplierid)
+)
+
+TABLESPACE pg_default;
+
+ALTER TABLE public.suppliers
+    OWNER to postgres;

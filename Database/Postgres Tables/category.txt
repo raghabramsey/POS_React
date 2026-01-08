@@ -1,0 +1,20 @@
+-- Table: public.category
+
+-- DROP TABLE public.category;
+
+CREATE TABLE public.category
+(
+    categoryid integer NOT NULL DEFAULT nextval('category_categoryid_seq'::regclass),
+    guid uuid NOT NULL DEFAULT uuid_generate_v4(),
+    categoryname character varying(500) COLLATE pg_catalog."default" NOT NULL,
+    description text COLLATE pg_catalog."default",
+    datecreated timestamp with time zone,
+    datemodified timestamp with time zone,
+    datedeleted timestamp with time zone,
+    CONSTRAINT category_pkey PRIMARY KEY (categoryid)
+)
+
+TABLESPACE pg_default;
+
+ALTER TABLE public.category
+    OWNER to postgres;

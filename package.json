@@ -1,0 +1,71 @@
+{
+  "name": "rsmart-app",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@emotion/react": "^11.7.1",
+    "@emotion/styled": "^11.6.0",
+    "@material-ui/core": "^4.11.2",
+    "@material-ui/icons": "^4.11.2",
+    "@material-ui/lab": "^4.0.0-alpha.57",
+    "@material-ui/styles": "^4.11.2",
+    "@mui/icons-material": "^5.2.5",
+    "@mui/material": "^5.2.5",
+    "@testing-library/jest-dom": "^5.11.4",
+    "@testing-library/react": "^11.1.0",
+    "@testing-library/user-event": "^12.1.10",
+    "axios": "^1.11.0",
+    "clsx": "^1.1.1",
+    "file-saver": "^2.0.5",
+    "font-awesome": "^4.7.0",
+    "fs": "0.0.1-security",
+    "jwt-decode": "^3.1.2",
+    "lodash": "^4.17.20",
+    "moment": "^2.29.1",
+    "react": "^17.0.1",
+    "react-barcode-reader": "0.0.2",
+    "react-dom": "^17.0.1",
+    "react-hook-form": "^6.13.1",
+    "react-media-recorder": "^1.4.0",
+    "react-player": "^2.9.0",
+    "react-qr-reader": "^3.0.0-beta-1",
+    "react-redux": "^7.2.2",
+    "react-router-dom": "^5.2.0",
+    "react-scripts": "^5.0.1",
+    "react-toastify": "^6.2.0",
+    "react-virtualized": "^9.22.3",
+    "recharts": "^2.0.4",
+    "redux": "^4.0.5",
+    "redux-thunk": "^2.3.0",
+    "styled-components": "^5.2.1",
+    "web-vitals": "^0.2.4",
+    "xlsx": "^0.17.0"
+  },
+  "scripts": {
+    "start": "react-scripts start",
+    "build": "react-scripts build",
+    "test": "react-scripts test",
+    "eject": "react-scripts eject"
+  },
+  "eslintConfig": {
+    "extends": [
+      "react-app",
+      "react-app/jest"
+    ]
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  },
+  "devDependencies": {
+    "redux-immutable-state-invariant": "^2.1.0"
+  }
+}

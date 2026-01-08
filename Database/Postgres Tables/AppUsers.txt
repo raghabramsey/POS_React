@@ -1,0 +1,31 @@
+-- Table: public.appusers
+
+-- DROP TABLE public.appusers;
+
+CREATE TABLE public.appusers
+(
+   userid serial primary key,
+    guid uuid NOT NULL DEFAULT uuid_generate_v4(),
+    datecreated timestamp with time zone NOT NULL DEFAULT now(),
+    datemodified timestamp with time zone,
+    datedeleted timestamp with time zone,
+    username character varying(100) COLLATE pg_catalog."default",
+    password character varying(255) COLLATE pg_catalog."default",
+    salt character varying(255) COLLATE pg_catalog."default",
+    firstname character varying(100) COLLATE pg_catalog."default",
+    middlename character varying(100) COLLATE pg_catalog."default",
+    lastname character varying(100) COLLATE pg_catalog."default",
+    emailaddress character varying(100) COLLATE pg_catalog."default",
+    phonenumber character varying(100) COLLATE pg_catalog."default",
+    mobilenumber character varying(100) COLLATE pg_catalog."default",
+    homeaddress character varying(100) COLLATE pg_catalog."default",
+    status bit(1),
+    authenticationkey character varying(128) COLLATE pg_catalog."default",
+    authenticationdate timestamp without time zone
+  
+)
+
+TABLESPACE pg_default;
+
+ALTER TABLE public.appusers
+    OWNER to postgres;

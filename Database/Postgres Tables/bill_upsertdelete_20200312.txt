@@ -1,0 +1,105 @@
+-- FUNCTION: public.bill_upsertdelete_20200312(json, integer, character varying)
+
+-- DROP FUNCTION public.bill_upsertdelete_20200312(json, integer, character varying);
+
+CREATE OR REPLACE FUNCTION public.bill_upsertdelete_20200312(
+	varbill json,
+	changedbyuserid integer,
+	operation character varying)
+    RETURNS TABLE(billguid character varying) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+	
+
+		varbilldetails json;
+		varcustomercategoryid integer;
+		varproductid integer;
+		varproductdetailid integer;
+		varcustomercategoryguid uuid;
+		varcustomerid integer;
+		varcustomerguid uuid;
+		varpaymentmethodguid uuid;
+		varpaymentmethodid integer;
+		billdetailrow record;
+		varbillid integer;
+
+	BEGIN
+	DROP TABLE IF EXISTS billtemp;
+	raise notice 'outpur from space ';
+	CREATE TEMP TABLE billtemp(
+		billid uuid,
+		customerid uuid,
+		customercategoryid uuid,
+		paymentmethodid uuid,
+		paymentid text,
+		subtotal float,
+		totalamount float,
+		discountpercentage float,
+		discountedamount float,
+		billdetails json
+	);
+	INSERT INTO billtemp(billid, customerid, customercategoryid, paymentmethodid, paymentid, subtotal, totalamount, discountpercentage, discountedamount,  billdetails)
+		SELECT x."billid", x."customerid", x."customercategoryid", x."paymentmethodid", x."paymentid",x."subtotal",x."totalamount",x."discountpercentage",x."discountedamount",x."billdetails" FROM  json_to_recordset(varbill) 
+		AS x( billid uuid, customerid uuid, customercategoryid uuid, paymentmethodid uuid, paymentid text, subtotal float, totalamount float, discountpercentage float, discountedamount float, billdetails json);
+		--select array_agg(to_json(t)) into varbilldetails  from (select orders from billtemp)t;
+		
+		select billdetails, customerid, customercategoryid, paymentmethodid into varbilldetails, varcustomerguid, varcustomercategoryguid, varpaymentmethodguid  from billtemp;
+		select customerid into varcustomerid from customer where guid= varcustomerguid;
+		select paymentmethodid into varpaymentmethodid  from paymentmethod where guid = varpaymentmethodguid;
+		select customercategoryid into varcustomercategoryid from customercategory where guid = varcustomercategoryguid;
+
+		
+		DROP TABLE IF EXISTS billdetailstemp;
+		CREATE TEMP TABLE billdetailstemp(
+			billdetailid uuid,
+			stockid uuid,
+			productdetail text,
+			quantity integer,
+			unitprice float
+			
+		);
+		INSERT INTO billdetailstemp(billdetailid, stockid, productdetail, quantity, unitprice)
+		SELECT x."billdetailid",x."stockid", x."productdetail", x."quantity" , x."unitprice" FROM  json_to_recordset(varbilldetails) 
+		AS x( billdetailid uuid, stockid uuid, productdetail text, quantity integer, unitprice float);
+
+	
+		IF(lower(operation)= 'insert') THEN
+				
+					INSERT INTO bill(customerid, customercategoryid, paymentmethodid, paymentid, subtotal, totalamount,  discountamount,  datecreated)
+						select varcustomerid::integer, varcustomercategoryid::integer, varpaymentmethodid::integer , b.paymentid, b.subtotal, b.totalamount, b.discountedamount , now() from billtemp b
+						RETURNING billid into varbillid;
+			FOR billdetailrow IN
+				SELECT * FROM billdetailstemp
+				LOOP
+					select productid, productdetailid into varproductid, varproductdetailid from stock where guid= (billdetailrow.stockid)::uuid;
+					update stock set quantity= quantity-billdetailrow.quantity, soldquantity= coalesce(soldquantity::integer,0)::integer + billdetailrow.quantity  where guid=(billdetailrow.stockid)::uuid;
+					INSERT INTO billdetail(billid, productid, productdetailid, quantity, sellingprice, datecreated)
+						VALUES (
+							varbillid,
+							varproductid,
+							varproductdetailid,
+							billdetailrow.quantity,
+							billdetailrow.unitprice,
+							now()
+						);
+				END LOOP;
+				
+		END IF;
+		
+		
+
+		
+	RETURN QUERY SELECT CAST(guid AS VARCHAR(100)) FROM bill b WHERE b.billid = varbillid;
+
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.bill_upsertdelete_20200312(json, integer, character varying)
+    OWNER TO postgres;

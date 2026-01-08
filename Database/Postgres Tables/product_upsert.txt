@@ -1,0 +1,93 @@
+-- FUNCTION: public.product_upsertdelete(json, integer, character varying)
+
+-- DROP FUNCTION public.product_upsertdelete(json, integer, character varying);
+
+CREATE OR REPLACE FUNCTION public.product_upsertdelete(
+	varproduct json,
+	changedbyuserid integer,
+	operation character varying)
+    RETURNS TABLE(productguid character varying) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		varproductid integer;
+		varcategoryid integer;
+		productrow record;
+		varproductguid uuid;
+		varcategoryguid uuid;
+	BEGIN
+	DROP TABLE IF EXISTS productstemp;
+	CREATE TEMP TABLE productstemp(
+		productid uuid,
+		categoryname text,
+		description text,
+		productname text,
+		brand text,
+		productinfo text,
+		barcode text,
+		color text,
+		size text,
+		unit text,
+		quantity text
+	);
+
+	INSERT INTO productstemp( productid, categoryname, description, productname, brand, productinfo, barcode, color, size, unit, quantity)
+		SELECT x."productid", x."categoryname", x."description", x."productname", x."brand", x."productinfo", x."barcode", x."color", x."size", x."unit", x."quantity" FROM  json_to_recordset(varproduct) 
+		AS x(productid uuid, categoryname text, description text, productname text, brand text,productinfo text, barcode text, color text, size text, unit text, quantity text);
+	IF(lower(operation)= 'insert') THEN
+		FOR productrow IN
+					SELECT * FROM productstemp
+				LOOP
+				
+				select categoryid into varcategoryid from category where categoryname = productrow.categoryname and datedeleted is null;
+				
+				if(coalesce(varcategoryid::varchar(50),'')='') then
+					insert into category(categoryname, description, datecreated )
+					values(
+						productrow.categoryname, 
+						productrow.description, 
+						now()
+					)
+					RETURNING categoryid, guid::varchar(50) into varcategoryid, varcategoryguid;
+				end if;
+				
+				select productid into varproductid from products where productname = productrow.productname and datedeleted is null;
+				
+				if(coalesce(varproductid::varchar(50),'')='') then
+					insert into products (productname, categoryid, productinfo, brand, datecreated )
+					values(
+						productrow.productname, 
+						varcategoryid,
+						productrow.productinfo, 
+						productrow.brand,
+						now()
+					)
+					RETURNING productid, guid::varchar(50) into varproductid, varproductguid;
+				end if;
+					
+					INSERT INTO productdetail( productid, barcode, color, size, unit, quantity, datecreated)
+							VALUES ( 
+							varproductid,
+							productrow.barcode, 
+							productrow.color, 
+							productrow.size, 
+							productrow.unit, 
+							productrow.quantity::float,
+							now()
+							);
+						
+				
+		END LOOP;
+	END IF;					
+				RETURN QUERY SELECT CAST(guid AS VARCHAR(100)) FROM appusers s limit 1;
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.product_upsertdelete(json, integer, character varying)
+    OWNER TO postgres;

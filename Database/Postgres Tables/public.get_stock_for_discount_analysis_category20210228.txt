@@ -1,0 +1,213 @@
+-- FUNCTION: public.get_stock_for_discount_analysis_category20210228(integer, integer, uuid, uuid, character varying, character varying, character varying)
+
+-- DROP FUNCTION public.get_stock_for_discount_analysis_category20210228(integer, integer, uuid, uuid, character varying, character varying, character varying);
+
+CREATE OR REPLACE FUNCTION public.get_stock_for_discount_analysis_category20210228(
+	pagesize integer,
+	varoffset integer,
+	vardiscountcategoryguid uuid,
+	varcategoryguid uuid,
+	orderby character varying,
+	orderdir character varying,
+	searchtext character varying DEFAULT ''::character varying)
+    RETURNS TABLE(total integer, productname text, categoryid uuid, productid uuid, discountpercentage double precision, qty integer, svgsp double precision, svglp double precision, avgmp double precision, soldqty integer, refundedqty integer, profitmargin double precision, productdetailstock json) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		sqlquery varchar(2500) = ''; 
+		sqlselect varchar(5000); 
+		sqlfrom varchar(2500); 
+		sqlgroupby varchar(1000);
+		sqlwhere varchar(1000); 
+		sqlorder varchar(500); 
+		sqlpaging varchar(500) = '';
+		searchquery varchar(500)= '';
+		varfinalprojectstatusid integer;
+		vartotal integer;
+		varuserrole varchar(50);
+		varprojectstatusid integer;
+		vardiscounttype integer;
+		varcategoryid integer;
+		vardiscountcategoryid integer;
+		vardomainid text = '" "' ;
+		
+	BEGIN
+		
+		DROP TABLE IF EXISTS count_table;
+		CREATE TEMP TABLE count_table (count integer);
+		
+		--Validate paging parameters
+		IF COALESCE(pagesize, 0) <> 0 THEN
+			sqlpaging := FORMAT(' OFFSET %1$s LIMIT %2$s', varoffset, pagesize);
+		END IF;
+		
+		--Prepare order parameters
+		IF(COALESCE(LOWER(orderdir), '') = 'desc') THEN
+			orderdir := 'desc';
+		ELSE  
+			orderdir := 'asc';
+		END IF;
+		
+		
+		IF (COALESCE(LOWER(orderby), '') = 'productdetail' ) THEN
+			sqlorder := FORMAT(' ORDER BY pd.productdetail %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'productname' ) THEN
+			sqlorder := FORMAT(' ORDER BY p.productname %1$s NULLS LAST', orderdir);
+		
+		ELSIF (COALESCE(LOWER(orderby), '') = 'quantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY qty %1$s NULLS LAST', orderdir);
+		
+		ELSIF (COALESCE(LOWER(orderby), '') = 'sellingprice' ) THEN
+			sqlorder := FORMAT(' ORDER BY avgsp %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'profitmargin' ) THEN
+			sqlorder := FORMAT(' ORDER BY profitmargin %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'refundedquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY refundedqty %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'soldquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY soldqty %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'marketprice' ) THEN
+			sqlorder := FORMAT(' ORDER BY avgmp %1$s NULLS LAST', orderdir);
+	
+		ELSIF (COALESCE(LOWER(orderby), '') = 'soldquantity' ) THEN
+			sqlorder := FORMAT(' ORDER BY soldqty %1$s NULLS LAST', orderdir);
+	
+		ELSE 
+			sqlorder := FORMAT(' ORDER BY qty desc  NULLS LAST');
+		END IF;
+
+			
+		IF(COALESCE(searchtext, '') <> '') THEN
+				
+			searchquery := FORMAT(' AND (p.productname ILIKE ''%1$s'' OR pd.productdetail ILIKE ''%1$s'' )', concat('%',searchtext,'%'));
+					
+		END IF;
+		
+		select discountcategoryid, discounttype into vardiscountcategoryid, vardiscounttype from discountcategory dc where dc.guid= vardiscountcategoryguid::uuid;
+		
+		select c.categoryid into varcategoryid from category c where c.guid= varcategoryguid;
+	
+		sqlfrom := FORMAT('  from stock s
+left join products p on p.productid=s.productid
+left join discount dd on dd.productid= s.productid and dd.datedeleted is null
+left join category c on c.categoryid= s.categoryid
+left join discountcategory ddc on 1=1 and ddc.datedeleted is null
+');
+	
+		sqlwhere := ' WHERE  s.datedeleted IS NULL and ddc.discountcategoryid= '|| vardiscountcategoryid ||' and c.categoryid = '|| varcategoryid ||searchquery ;
+		
+		
+		
+		
+		
+		BEGIN
+		sqlquery := 'INSERT INTO count_table (count)
+						SELECT COUNT(DISTINCT p.productid)  ' || sqlfrom || sqlwhere ;
+			EXECUTE sqlquery;
+		
+		END;
+		
+		SELECT count FROM count_table INTO vartotal ;
+		RAISE NOTICE  'vartotal, %', sqlquery;
+		IF (vardiscounttype = 1 ) THEN
+			sqlselect := FORMAT(' select %1$s as total, 
+					 p.productname::text, c.guid as categoryid, p.guid as productid,
+					coalesce(dd.discountpercentage::float,0) as discountpercentage,	
+							sum(s.quantity)::integer as qty, avg(s.sellingprice)::float as avgsp, avg(s.landingprice)::float as avglp,
+							avg(s.marketprice)::float as avgmp,
+							sum(s.soldquantity)::integer as soldqty,
+							sum(s.refundedquantity)::integer as refundedqty,
+							(((avg(s.sellingprice)-avg(s.landingprice))*100)/avg(s.sellingprice))::float as profitmargin,
+					(select json_agg(row_to_json(t)) from
+						   ( select pe.guid as stockid, cc.categoryname,
+						 CASE
+						   WHEN pe.discountable > 0 then coalesce(ddc.defaultdiscountpercentage::float,0) else 0
+						   end as discountpercentage
+						  , ps.productname, pdd.productdetail,pe.quantity,pe.unit, pe.sellingprice, pe.landingprice, 
+							pe.marketprice, pe.soldquantity, pe.refundedquantity, (((pe.sellingprice - pe.landingprice )*100)/pe.sellingprice)::float as profitmargin 
+							
+							from stock pe 
+					left join  productdetail pdd on pdd.productdetailid= pe.productdetailid
+					left join products ps on ps.productid=pe.productid
+					left join category cc on cc.categoryid= ps.categoryid
+					left join discountcategory dc on 1=1 and dc.datedeleted is null
+							where pe.datedeleted is null and ps.productid= p.productid and dc.discountcategoryid= %2$s )t) as productdetailstock
+						
+							
+			', vartotal, vardiscountcategoryid);
+
+	sqlfrom := FORMAT('  from stock s
+							left join products p on p.productid=s.productid
+							left join category c on c.categoryid= s.categoryid
+							left join discountcategory ddc on 1=1 and ddc.datedeleted is null
+							');
+
+sqlgroupby := FORMAT(' group by p.productname,p.productid ,  ddc.defaultdiscountpercentage ,c.categoryid  ');
+		ELSE  
+				sqlselect := FORMAT(' select %1$s as total, 
+										 p.productname::text, c.guid as categoryid, p.guid as productid,
+										coalesce(dd.discountpercentage::float,0) as discountpercentage,	
+												sum(s.quantity)::integer as qty, avg(s.sellingprice)::float as avgsp, avg(s.landingprice)::float as avglp,
+												avg(s.marketprice)::float as avgmp,
+												sum(s.soldquantity)::integer as soldqty,
+												sum(s.refundedquantity)::integer as refundedqty,
+												(((avg(s.sellingprice)-avg(s.landingprice))*100)/avg(s.sellingprice))::float as profitmargin,
+										(select json_agg(row_to_json(t)) from
+											   ( select pe.guid as stockid, cc.categoryname,
+											 CASE
+											   WHEN pe.discountable > 0 then coalesce(d.discountpercentage::float,0) else 0
+											   end as discountpercentage
+											  , ps.productname, pdd.productdetail,pe.quantity,pe.unit, pe.sellingprice, pe.landingprice, 
+												pe.marketprice, pe.soldquantity, pe.refundedquantity, (((pe.sellingprice - pe.landingprice )*100)/pe.sellingprice)::float as profitmargin 
+												
+												from stock pe 
+										left join  productdetail pdd on pdd.productdetailid= pe.productdetailid
+										left join products ps on ps.productid=pe.productid
+										left join category cc on cc.categoryid= ps.categoryid
+										left join discount d on d.productid= ps.productid and d.datedeleted is null
+										left join discountcategory dc on 1=1 and dc.datedeleted is null
+												where pe.datedeleted is null and ps.productid= p.productid and dc.discountcategoryid= %2$s )t) as productdetailstock
+											
+												
+										', vartotal, vardiscountcategoryid);
+
+	sqlfrom := FORMAT('  from stock s
+							left join products p on p.productid=s.productid
+							left join discount dd on dd.productid= s.productid and dd.datedeleted is null
+							left join category c on c.categoryid= s.categoryid
+							left join discountcategory ddc on 1=1 and ddc.datedeleted is null
+							');
+sqlgroupby := FORMAT(' group by p.productname,p.productid ,  dd.discountpercentage ,c.categoryid   ');
+	
+		END IF;
+			
+		BEGIN
+		
+			
+			
+			sqlquery :=  sqlselect 
+						|| sqlfrom
+						|| sqlwhere
+						|| sqlgroupby
+						|| sqlorder
+						|| sqlpaging;
+
+			RAISE NOTICE '%', sqlquery;
+			EXECUTE sqlquery;
+			
+		
+			
+			RETURN QUERY EXECUTE sqlquery;
+			
+		END;
+		
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.get_stock_for_discount_analysis_category20210228(integer, integer, uuid, uuid, character varying, character varying, character varying)
+    OWNER TO postgres;

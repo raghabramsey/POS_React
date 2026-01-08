@@ -1,0 +1,133 @@
+-- FUNCTION: public.get_bill_20200312(integer, integer, character varying, character varying, character varying)
+
+-- DROP FUNCTION public.get_bill_20200312(integer, integer, character varying, character varying, character varying);
+
+CREATE OR REPLACE FUNCTION public.get_bill_20200312(
+	pagesize integer,
+	varoffset integer,
+	orderby character varying,
+	orderdir character varying,
+	searchtext character varying DEFAULT ''::character varying)
+    RETURNS TABLE(total integer, billid uuid, firstname text, lastname text, categoryname text, paymentmethod text, subtotal double precision, discountamount double precision, totalamount double precision, paymentid text, datecreated timestamp with time zone, datemodified timestamp with time zone, billdetails json) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		sqlquery varchar(2500) = ''; 
+		sqlselect varchar(1000); 
+		sqlfrom varchar(2500); 
+		sqlgroupby varchar(1000);
+		sqlwhere varchar(1000); 
+		sqlorder varchar(500); 
+		sqlpaging varchar(500) = '';
+		searchquery varchar(500)= '';
+		varfinalprojectstatusid integer;
+		vartotal integer= 11;
+		varBillId integer;
+		varuserrole varchar(50);
+		varprojectstatusid integer;
+		vardomainid text = '" "' ;
+		
+	BEGIN
+		
+		DROP TABLE IF EXISTS count_table;
+		CREATE TEMP TABLE count_table (count integer);
+	
+		--Validate paging parameters
+		IF COALESCE(pagesize, 0) <> 0 THEN
+			sqlpaging := FORMAT(' OFFSET %1$s LIMIT %2$s', varoffset, pagesize);
+		END IF;
+		
+		--Prepare order parameters
+		IF(COALESCE(LOWER(orderdir), '') = 'desc') THEN
+			orderdir := 'desc';
+		ELSE  
+			orderdir := 'asc';
+		END IF;
+		
+		IF (COALESCE(LOWER(orderby), '') = 'firstname' ) THEN
+			sqlorder := FORMAT(' ORDER BY c.firstname %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'customercategory' ) THEN
+			sqlorder := FORMAT(' ORDER BY cc.categoryname %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'totalamount' ) THEN
+			sqlorder := FORMAT(' ORDER BY b.totalamount %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'discountamount' ) THEN
+			sqlorder := FORMAT(' ORDER BY b.discountamount %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'subtotal' ) THEN
+			sqlorder := FORMAT(' ORDER BY b.subtotal %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'paymentmethod' ) THEN
+			sqlorder := FORMAT(' ORDER BY pm.paymentmethod %1$s NULLS LAST', orderdir);
+		ELSIF (COALESCE(LOWER(orderby), '') = 'datecreated' ) THEN
+			sqlorder := FORMAT(' ORDER BY b.datecreated %1$s NULLS LAST', orderdir);
+		ELSE 
+			sqlorder := FORMAT(' ORDER BY b.datecreated desc  NULLS LAST');
+		END IF;
+		
+	IF(COALESCE(searchtext, '') <> '') THEN
+		
+			searchquery := FORMAT(' AND (c.firstname ILIKE ''%1$s'' OR c.lastname ILIKE ''%1$s'' )', searchtext);
+			
+		END IF;
+		
+	
+			
+
+		
+		sqlfrom := FORMAT(' from bill b
+        left join customer c on b.customerid= c.customerid
+        left join customercategory cc on b.customercategoryid=cc.customercategoryid
+        left join paymentmethod pm on pm.paymentmethodid=b.paymentmethodid ');
+	
+		sqlwhere := ' WHERE  b.datedeleted IS NULL ' || searchquery ;
+		
+		
+		BEGIN
+		sqlquery := 'INSERT INTO count_table (count)
+						SELECT COUNT(DISTINCT b.billid) ' || sqlfrom || sqlwhere ;
+			EXECUTE sqlquery;
+		
+		END;
+			SELECT count FROM count_table INTO vartotal ;
+			RAISE NOTICE  'vartotal, %', sqlquery;
+	sqlselect := FORMAT(' select %1$s as total, b.guid as billid, c.firstname, c.lastname,
+							cc.categoryname::text, pm.paymentmethod, b.subtotal, b.discountamount, b.totalamount, b.paymentid,  b.datecreated, b.datemodified,
+							(select json_agg(row_to_json(t)) from (select bd.guid as billdetailid, ct.categoryname, p.productname, pd.productdetail, bd.quantity, bd.sellingprice from billdetail bd
+							left join products p on p.productid= bd.productid
+							left join productdetail pd on pd.productdetailid= bd.productdetailid
+							left join category ct on ct.categoryid= p.categoryid
+							where bd.datedeleted is null and bd.billid= b.billid )t) as billdetails ', vartotal::integer);
+		
+						
+		
+		BEGIN
+		
+			
+			
+	
+						
+			
+			sqlquery :=  sqlselect 
+						|| sqlfrom
+						|| sqlwhere
+						|| sqlorder
+						|| sqlpaging;
+
+			RAISE NOTICE '%', sqlquery;
+			EXECUTE sqlquery;
+			
+		
+			
+			RETURN QUERY EXECUTE sqlquery;
+			
+		END;
+		
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.get_bill_20200312(integer, integer, character varying, character varying, character varying)
+    OWNER TO postgres;

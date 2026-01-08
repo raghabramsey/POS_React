@@ -1,0 +1,103 @@
+-- FUNCTION: public.billdetail_upsertdelete_20210312(text, integer, character varying)
+
+-- DROP FUNCTION public.billdetail_upsertdelete_20210312(text, integer, character varying);
+
+CREATE OR REPLACE FUNCTION public.billdetail_upsertdelete_20210312(
+	varbilldetails text,
+	changedbyuserid integer,
+	operation character varying)
+    RETURNS TABLE(billguid character varying) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		
+		varbilldetailguid uuid;
+		varbilldetail text[];
+		varsubtotal float;
+		varquantity integer;
+		vartotalamount float;
+		varsubtotalfinal float;
+		varproductid integer;
+		vardiscountpercent float;
+		vardiscountamount float;
+		varbilldetaiid integer;
+		varproductdetailid integer;
+		varcustomercategoryid integer;
+		varcustomercategoryguid uuid;
+		varcustomerid integer;
+		varcustomerguid uuid;
+		varpaymentmethodguid uuid;
+		varpaymentmethodid integer;
+		billdetailrow record;
+		varbillid integer;
+
+	BEGIN
+
+			
+	
+	
+		IF(lower(operation)= 'delete') THEN
+		
+		
+			select sum(sellingprice*quantity) into varsubtotalfinal from billdetail 
+			where guid in (select unnest(string_to_array(varbilldetails,';'))::uuid);
+
+				
+			select billid into varbillid from billdetail 
+			where guid in (select unnest(string_to_array(varbilldetails,';'))::uuid) and datedeleted is null limit 1;
+			
+			select (cc.discountpercentage/100)*(b.subtotal-varsubtotalfinal), b.totalamount, b.subtotal into vardiscountamount,vartotalamount, varsubtotal 
+			from bill b
+				left join customercategory cc on cc.customercategoryid= b.customercategoryid
+				where b.billid =varbillid;
+				
+			
+			update bill set subtotal = (varsubtotal-varsubtotalfinal),
+							discountamount = vardiscountamount,
+							totalamount = ((varsubtotal-varsubtotalfinal)-vardiscountamount),
+							refundamount = vartotalamount-((varsubtotal-varsubtotalfinal)-vardiscountamount),
+							datemodified = now()
+							where billid= varbillid and datedeleted is null;
+							
+			
+		
+			
+			
+			SELECT string_to_array(varbilldetails, ';') INTO  varbilldetail;
+						
+						FOREACH varbilldetailguid IN ARRAY varbilldetail
+						LOOP
+							
+							select  quantity, productdetailid, billdetailid into  varquantity, varproductdetailid, varbilldetaiid
+							from billdetail where guid= varbilldetailguid;
+							
+							update stock set refundedquantity = varquantity,
+								quantity = quantity+varquantity
+								
+								
+								where productdetailid= varproductdetailid and datedeleted is null;
+								
+							update billdetail set refundstatus =1,
+								datedeleted = now()
+								where billdetailid =varbilldetaiid;
+						
+						END LOOP;
+				
+		END IF;
+		
+		
+
+		
+	RETURN QUERY SELECT CAST(guid AS VARCHAR(100)) FROM bill b WHERE b.billid = varbillid;
+
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.billdetail_upsertdelete_20210312(text, integer, character varying)
+    OWNER TO postgres;

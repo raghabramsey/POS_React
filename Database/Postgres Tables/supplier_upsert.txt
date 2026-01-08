@@ -1,0 +1,70 @@
+-- FUNCTION: public.supplier_upsertdelete(json, integer, character varying)
+
+-- DROP FUNCTION public.supplier_upsertdelete(json, integer, character varying);
+
+CREATE OR REPLACE FUNCTION public.supplier_upsertdelete(
+	varsupplier json,
+	changedbyuserid integer,
+	operation character varying)
+    RETURNS TABLE(productguid character varying) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		varsupplierid integer;
+		supplierrow record;
+		varsupplierguid uuid;
+	BEGIN
+	DROP TABLE IF EXISTS suppliertemp;
+	CREATE TEMP TABLE suppliertemp(
+		supplierid uuid,
+		companyname text,
+		firstname text,
+		lastname text,
+		phone text,
+		email text,
+		code text,
+		address text,
+		city text,
+		country text,
+		vatno text
+	);
+
+	INSERT INTO suppliertemp( supplierid, companyname, firstname, lastname, phone, email, code, address, city, country, vatno)
+		SELECT x."supplierid", x."companyname", x."firstname", x."lastname", x."phone", x."email", x."code", x."address", x."city", x."country", x."vatno" FROM  json_to_recordset(varsupplier) 
+		AS x(supplierid uuid, companyname text, firstname text, lastname text, phone text,email text, code text, address text, city text, country text, vatno text);
+	IF(lower(operation)= 'insert') THEN
+		FOR supplierrow IN
+					SELECT * FROM suppliertemp
+				LOOP
+				
+					
+					INSERT INTO suppliers(companyname, firstname, lastname, phone, email, code, address, city, country, vatno, datecreated)
+							VALUES ( 
+							supplierrow.companyname, 
+							supplierrow.firstname, 
+							supplierrow.lastname, 
+							supplierrow.phone, 
+							supplierrow.email, 
+							supplierrow.code, 
+							supplierrow.address, 
+							supplierrow.city, 
+							supplierrow.country, 
+							supplierrow.vatno,
+							now()
+							);
+						
+				
+		END LOOP;
+	END IF;					
+				RETURN QUERY SELECT CAST(guid AS VARCHAR(100)) FROM appusers s limit 1;
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.supplier_upsertdelete(json, integer, character varying)
+    OWNER TO postgres;

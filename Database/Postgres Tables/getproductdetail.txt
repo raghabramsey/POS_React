@@ -1,0 +1,103 @@
+-- FUNCTION: public.get_productdetail(integer, integer, character varying, character varying)
+
+-- DROP FUNCTION public.get_productdetail(integer, integer, character varying, character varying);
+
+CREATE OR REPLACE FUNCTION public.get_productdetail(
+	pagesize integer,
+	varoffset integer,
+	orderby character varying,
+	orderdir character varying)
+    RETURNS TABLE(total integer, productid uuid, productname text, brand text, categoryid uuid, categoryname text, description text, productdetail json) 
+    LANGUAGE 'plpgsql'
+
+    COST 100
+    VOLATILE 
+    ROWS 1000
+    
+AS $BODY$
+DECLARE
+		sqlquery varchar(2500) = ''; 
+		sqlselect varchar(1000); 
+		sqlfrom varchar(2500); 
+		sqlgroupby varchar(1000);
+		sqlwhere varchar(1000); 
+		sqlorder varchar(500); 
+		sqlpaging varchar(500) = '';
+		searchquery varchar(500)= '';
+		varfinalprojectstatusid integer;
+		vartotal integer;
+		varuserrole varchar(50);
+		varprojectstatusid integer;
+		vardomainid text = '" "' ;
+		
+	BEGIN
+		
+	
+		
+		--Validate paging parameters
+		IF COALESCE(pagesize, 0) <> 0 THEN
+			sqlpaging := FORMAT(' OFFSET %1$s LIMIT %2$s', varoffset, pagesize);
+		END IF;
+		
+		--Prepare order parameters
+		IF(COALESCE(LOWER(orderdir), '') = 'desc') THEN
+			orderdir := 'desc';
+		ELSE  
+			orderdir := 'asc';
+		END IF;
+		
+		IF (COALESCE(LOWER(orderby), '') = 'categoryname' ) THEN
+			sqlorder := FORMAT(' ORDER BY c.categoryname  %1$s NULLS LAST', orderdir);
+	
+		ELSE 
+			sqlorder := FORMAT(' ORDER BY p.productname %1$s  NULLS LAST', orderdir);
+		END IF;
+		
+	
+		
+	
+		--  RETURNS TABLE(total integer, projectid uuid, projectnumbertecson text, inspectionlocation text, inspectiontype text, customer text, projectdescription text, datecreated timestamp with time zone, isseen bit) 
+		sqlselect := FORMAT(' SELECT (select count(*)::integer from products bl where bl.datedeleted is null) as total, p.guid AS productid, p.productname::text ,p.brand , c.guid as categoryid, c.categoryname::text , c.description,
+        (SELECT json_agg(row_to_json(t)) FROM
+         (SELECT * FROM productdetail pd 
+          WHERE pd.datedeleted IS NULL AND pd.productid= p.productid)t) AS productdetail ');
+		
+
+			
+
+		
+		sqlfrom := FORMAT('  FROM products p
+         left join category c on c.categoryid=p.categoryid and c.datedeleted is null ');
+	
+		sqlwhere := ' WHERE  p.datedeleted IS NULL ';
+		
+		
+		
+	
+		
+		BEGIN
+		
+			
+			
+			
+			sqlquery :=  sqlselect 
+						|| sqlfrom
+						|| sqlwhere
+						|| sqlorder
+						|| sqlpaging;
+
+			RAISE NOTICE '%', sqlquery;
+			EXECUTE sqlquery;
+			
+		
+			
+			RETURN QUERY EXECUTE sqlquery;
+			
+		END;
+		
+	
+	END;
+$BODY$;
+
+ALTER FUNCTION public.get_productdetail(integer, integer, character varying, character varying)
+    OWNER TO postgres;
